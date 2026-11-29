@@ -22,6 +22,8 @@ use crate::{
 /// Rows a Page Up or Page Down moves through when asked for with [`QuietList::step`]. The list
 /// view handles the keys itself, a screen at a time.
 const PAGE: usize = 20;
+/// The name wx gives a scroll bar it makes.
+const SCROLL_BAR_NAME: &str = "scrollBar";
 
 type Labeler<K> = Box<dyn Fn(&[K]) -> HashMap<K, String>>;
 type Callback = RefCell<Option<Rc<dyn Fn()>>>;
@@ -98,6 +100,12 @@ impl<K: Clone + Eq + Hash + 'static> QuietList<K> {
 			)
 			.build();
 		control.set_accessibility_label(name);
+		// On macOS the list scrolls with scroll bar controls of its own, which Tab would stop on before reaching the
+		// rows. Each is renamed once done, so the search moves on to the next.
+		while let Some(scroll_bar) = control.find_window_by_name(SCROLL_BAR_NAME) {
+			scroll_bar.disable_focus_from_keyboard();
+			scroll_bar.set_name("quiet-list scroll bar");
+		}
 		control.insert_column(0, "", ListColumnFormat::Left, -1);
 		control.bind_internal(EventType::SIZE, move |event| {
 			control.set_column_width(0, control.get_client_size().width);
