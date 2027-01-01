@@ -66,7 +66,6 @@ jobs:
         with:
           components: rustfmt
 
-      # `cargo fmt` only visits the platform module the host cfg selects, so check
-      # every source file directly to cover windows.rs and native.rs at once.
+      # `cargo fmt` only visits the platform module the host cfg selects, so check every source file directly to cover windows.rs and native.rs at once.
       - name: Check formatting
         run: rustfmt --check --edition 2024 $(find src -name '*.rs')

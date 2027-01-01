@@ -1,14 +1,11 @@
-//! The model behind the list: the rows' keys in order, and their labels. Labels are either given
-//! with the rows, or read a page at a time when a row is first shown, so a list of any length
-//! costs the same to show.
+//! The model behind the list: the rows' keys in order, and their labels. Labels are either given with the rows, or read a page at a time when a row is first shown, so a list of any length costs the same to show.
 
 use std::{
 	collections::{HashMap, HashSet},
 	hash::Hash,
 };
 
-/// Rows labelled together, starting a little above the one asked for, so moving through the
-/// list in either direction reads ahead rather than one row at a time.
+/// Rows labelled together, starting a little above the one asked for, so moving through the list in either direction reads ahead rather than one row at a time.
 pub const PAGE: usize = 200;
 /// Labels kept before the cache starts over; enough for several screens either way.
 pub const CACHE_LIMIT: usize = 5_000;
@@ -47,16 +44,14 @@ impl<K: Clone + Eq + Hash> LazyRows<K> {
 		self.keys.iter().position(|candidate| candidate == key)
 	}
 
-	/// Replaces the rows, to be labelled as they're shown. Labels are forgotten, since any row
-	/// may have changed. A key that's already in the list is left out.
+	/// Replaces the rows, to be labelled as they're shown. Labels are forgotten, since any row may have changed. A key that's already in the list is left out.
 	pub fn replace(&mut self, keys: Vec<K>) {
 		self.keys = unique(keys);
 		self.labels.clear();
 		self.complete = false;
 	}
 
-	/// Replaces the rows with ones that come with their labels. A key that's already in the list
-	/// is left out.
+	/// Replaces the rows with ones that come with their labels. A key that's already in the list is left out.
 	pub fn replace_labelled(&mut self, rows: Vec<(K, String)>) {
 		self.keys.clear();
 		self.labels.clear();
@@ -69,8 +64,7 @@ impl<K: Clone + Eq + Hash> LazyRows<K> {
 		self.complete = true;
 	}
 
-	/// The label of the row at `index`, asking `load` for its page if it hasn't been read.
-	/// `load` gets the keys to label and returns a label for each it can.
+	/// The label of the row at `index`, asking `load` for its page if it hasn't been read. `load` gets the keys to label and returns a label for each it can.
 	pub fn label(&mut self, index: usize, load: impl FnOnce(&[K]) -> HashMap<K, String>) -> String {
 		let Some(key) = self.keys.get(index) else {
 			return String::new();
@@ -106,8 +100,7 @@ fn unique<K: Clone + Eq + Hash>(mut keys: Vec<K>) -> Vec<K> {
 	keys
 }
 
-/// Where the selection should go after a list changed: the same row if it survived, else the
-/// row that took its place (the next one), else the last row.
+/// Where the selection should go after a list changed: the same row if it survived, else the row that took its place (the next one), else the last row.
 pub fn reselect<K: Eq>(previous: Option<(&K, usize)>, new_keys: &[K]) -> Option<usize> {
 	let (key, old_index) = previous?;
 	if new_keys.is_empty() {

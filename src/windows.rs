@@ -1,10 +1,6 @@
-//! The list on Windows: rows drawn here, described to screen readers through an AccessKit tree
-//! that holds only the rows near the selection.
+//! The list on Windows: rows drawn here, described to screen readers through an AccessKit tree that holds only the rows near the selection.
 //!
-//! The native list view can't be used here. Every change to its row count (`LVM_SETITEMCOUNT`,
-//! whatever its flags) makes it recreate its accessible children and send focus to the selected
-//! row again, so NVDA read that row out each time rows arrived in the background. Here only what
-//! changed is sent, and the focused row is left alone while it keeps focus (see `tree`).
+//! The native list view can't be used here. Every change to its row count (`LVM_SETITEMCOUNT`, whatever its flags) makes it recreate its accessible children and send focus to the selected row again, so NVDA read that row out each time rows arrived in the background. Here only what changed is sent, and the focused row is left alone while it keeps focus (see `tree`).
 
 use std::{
 	cell::{Cell, RefCell},
@@ -67,8 +63,7 @@ impl<K: Clone + Eq + Hash> State<K> {
 		self.rows.key(self.selected?).cloned()
 	}
 
-	/// What the screen reader needs to be told. `full` describes the whole tree, for a screen
-	/// reader that has just connected; `has_focus` is whether the list has keyboard focus.
+	/// What the screen reader needs to be told. `full` describes the whole tree, for a screen reader that has just connected; `has_focus` is whether the list has keyboard focus.
 	fn tree_update(&mut self, full: bool, has_focus: bool) -> TreeUpdate {
 		if full {
 			self.tree.reset();
@@ -105,9 +100,7 @@ impl<K: Clone + Eq + Hash> State<K> {
 		!self.typed.is_empty() && self.typed_at.is_some_and(|at| at.elapsed() <= TYPING_PAUSE)
 	}
 
-	/// The row type-to-find lands on after `typed`, as in a native list: letters typed in quick
-	/// succession find a row starting with all of them, and one letter typed over and over
-	/// steps through the rows starting with it.
+	/// The row type-to-find lands on after `typed`, as in a native list: letters typed in quick succession find a row starting with all of them, and one letter typed over and over steps through the rows starting with it.
 	fn type_to_find(&mut self, typed: char) -> Option<usize> {
 		let len = self.rows.len();
 		let now = Instant::now();
@@ -131,9 +124,7 @@ impl<K: Clone + Eq + Hash> State<K> {
 	}
 }
 
-/// The start of `label` that can show in a row `width` pixels wide, with half as much again to spare since `char_width`
-/// is only an average. Drawing takes time in proportion to the text's length even past the row's edge, and every row is
-/// drawn on every move.
+/// The start of `label` that can show in a row `width` pixels wide, with half as much again to spare since `char_width` is only an average. Drawing takes time in proportion to the text's length even past the row's edge, and every row is drawn on every move.
 fn visible_part(label: &str, width: i32, char_width: i32) -> &str {
 	let limit = usize::try_from(width / char_width.max(1) * 3 / 2).unwrap_or(0);
 	label.char_indices().nth(limit).map_or(label, |(end, _)| &label[..end])
@@ -199,8 +190,7 @@ impl<K: Clone + Eq + Hash> ActivationHandler for Activation<K> {
 	fn request_initial_tree(&mut self) -> Option<TreeUpdate> {
 		let state = self.state.upgrade()?;
 		let Ok(mut state) = state.try_borrow_mut() else {
-			// Asked while the list was busy. AccessKit shows a placeholder until the next
-			// update, which must then be the whole tree.
+			// Asked while the list was busy. AccessKit shows a placeholder until the next update, which must then be the whole tree.
 			self.needs_full.set(true);
 			post(self.list, Request::FullTree);
 			return None;
@@ -312,8 +302,7 @@ impl<K: Clone + Eq + Hash + 'static> Inner<K> {
 		});
 	}
 
-	/// Moves the selection to `index`, or clears it. `notify` runs the selection callback, for a
-	/// move the user made.
+	/// Moves the selection to `index`, or clears it. `notify` runs the selection callback, for a move the user made.
 	fn set_selected(&self, index: Option<usize>, notify: bool) {
 		{
 			let mut state = self.state.borrow_mut();
@@ -368,9 +357,7 @@ impl<K: Clone + Eq + Hash + 'static> Inner<K> {
 		}
 	}
 
-	// wxDragon passes every event on unless the handler says otherwise, so each handler here
-	// stops the ones it handled: `wxScrolledWindow` would otherwise scroll on the arrow keys too,
-	// and Tab would move focus twice.
+	// wxDragon passes every event on unless the handler says otherwise, so each handler here stops the ones it handled: `wxScrolledWindow` would otherwise scroll on the arrow keys too, and Tab would move focus twice.
 
 	fn paint(&self, event: &WindowEventData) {
 		event.skip(false);
@@ -491,8 +478,7 @@ impl<K: Clone + Eq + Hash + 'static> Inner<K> {
 		}
 	}
 
-	/// Leaving the list brings the focused row up to date (a change made to it while it had
-	/// focus was held back), so a screen reader reads it as it is now when the user comes back.
+	/// Leaving the list brings the focused row up to date (a change made to it while it had focus was held back), so a screen reader reads it as it is now when the user comes back.
 	fn focus_left(&self, event: &WindowEventData) {
 		self.push_tree_with(false);
 		self.repaint(event);
@@ -503,8 +489,7 @@ impl<K: Clone + Eq + Hash + 'static> Inner<K> {
 		event.skip(true);
 	}
 
-	/// Moving to a monitor with a different scale resizes the window and changes its font, so
-	/// the rows change height too.
+	/// Moving to a monitor with a different scale resizes the window and changes its font, so the rows change height too.
 	fn resized(&self, event: &WindowEventData) {
 		let height = row_height(self.window);
 		if self.row_height.replace(height) != height {
@@ -562,15 +547,12 @@ impl<K: 'static> WxWidget for QuietList<K> {
 }
 
 impl<K: Clone + Eq + Hash + 'static> QuietList<K> {
-	/// A list whose rows come with their labels ([`update_labelled`](Self::update_labelled)).
-	/// `name` is what screen readers call it.
+	/// A list whose rows come with their labels ([`update_labelled`](Self::update_labelled)). `name` is what screen readers call it.
 	pub fn new(parent: &impl WxWidget, name: &str) -> Self {
 		Self::build(parent, name, None)
 	}
 
-	/// A list that asks for labels as rows are shown or read. `labeler` gets keys to label and
-	/// returns a label for each; it's asked a page at a time. `name` is what screen readers call
-	/// the list.
+	/// A list that asks for labels as rows are shown or read. `labeler` gets keys to label and returns a label for each; it's asked a page at a time. `name` is what screen readers call the list.
 	pub fn with_labeler(
 		parent: &impl WxWidget,
 		name: &str,
@@ -599,8 +581,7 @@ impl<K: Clone + Eq + Hash + 'static> QuietList<K> {
 		}));
 		let id = NEXT_LIST.fetch_add(1, Ordering::Relaxed);
 		let needs_full = Rc::new(Cell::new(false));
-		// The adapter answers screen readers for this window. It has to exist before the window
-		// is first shown.
+		// The adapter answers screen readers for this window. It has to exist before the window is first shown.
 		let adapter = SubclassingAdapter::new(
 			HWND(window.get_handle()),
 			Activation { list: id, state: Rc::downgrade(&state), needs_full: needs_full.clone() },
@@ -662,8 +643,7 @@ impl<K: Clone + Eq + Hash + 'static> QuietList<K> {
 		self.inner.window.is_valid()
 	}
 
-	/// Shows `menu` under the selected row, or where the mouse is if it was asked for with the
-	/// mouse.
+	/// Shows `menu` under the selected row, or where the mouse is if it was asked for with the mouse.
 	pub fn popup_menu(&self, menu: &mut Menu) {
 		let inner = &self.inner;
 		let selected = inner.state.borrow().selected;
@@ -677,33 +657,27 @@ impl<K: Clone + Eq + Hash + 'static> QuietList<K> {
 		inner.window.popup_menu(menu, position);
 	}
 
-	/// Runs `changed` whenever the selected row changes, or the selection is cleared, except
-	/// through [`select`](Self::select).
+	/// Runs `changed` whenever the selected row changes, or the selection is cleared, except through [`select`](Self::select).
 	pub fn on_selection_changed(&self, changed: impl Fn() + 'static) {
 		*self.inner.selection_changed.borrow_mut() = Some(Rc::new(changed));
 	}
 
-	/// Runs `activate` when a row is double-clicked, or a screen reader clicks it. Enter is left
-	/// to the app, which usually has it on a menu item already.
+	/// Runs `activate` when a row is double-clicked, or a screen reader clicks it. Enter is left to the app, which usually has it on a menu item already.
 	pub fn on_activate(&self, activate: impl Fn() + 'static) {
 		*self.inner.activate.borrow_mut() = Some(Rc::new(activate));
 	}
 
-	/// Runs `show` when a row is right-clicked, or the Applications key or Shift+F10 is pressed
-	/// in the list. Show the menu with [`popup_menu`](Self::popup_menu).
+	/// Runs `show` when a row is right-clicked, or the Applications key or Shift+F10 is pressed in the list. Show the menu with [`popup_menu`](Self::popup_menu).
 	pub fn on_context_menu(&self, show: impl Fn() + 'static) {
 		*self.inner.context_menu.borrow_mut() = Some(Rc::new(show));
 	}
 
-	/// Runs `pressed` when Space is pressed on its own in the list. Space typed while finding a
-	/// row by its first letters stays part of what's being found.
+	/// Runs `pressed` when Space is pressed on its own in the list. Space typed while finding a row by its first letters stays part of what's being found.
 	pub fn on_space(&self, pressed: impl Fn() + 'static) {
 		*self.inner.space.borrow_mut() = Some(Rc::new(pressed));
 	}
 
-	/// Shows `hook` every key pressed in the list before the list acts on it. It returns whether
-	/// it handled the key, in which case the list leaves the key alone, and no character is
-	/// typed for it.
+	/// Shows `hook` every key pressed in the list before the list acts on it. It returns whether it handled the key, in which case the list leaves the key alone, and no character is typed for it.
 	pub fn on_key_down(&self, hook: impl Fn(&WindowEventData) -> bool + 'static) {
 		*self.inner.key_hook.borrow_mut() = Some(Rc::new(hook));
 	}
@@ -749,27 +723,23 @@ impl<K: Clone + Eq + Hash + 'static> QuietList<K> {
 		self.inner.start_at_end.set(at_end);
 	}
 
-	/// Replaces the rows, to be labelled by the labeler as they're shown. A key that's already in
-	/// the list is left out. The selection callback runs if the selected row changed.
+	/// Replaces the rows, to be labelled by the labeler as they're shown. A key that's already in the list is left out. The selection callback runs if the selected row changed.
 	pub fn update(&self, keys: Vec<K>, select: Select<K>) {
 		self.inner.update(|rows| rows.replace(keys), select);
 	}
 
-	/// Replaces the rows with ones that come with their labels. A key that's already in the list
-	/// is left out. The selection callback runs if the selected row changed.
+	/// Replaces the rows with ones that come with their labels. A key that's already in the list is left out. The selection callback runs if the selected row changed.
 	pub fn update_labelled(&self, rows: Vec<(K, String)>, select: Select<K>) {
 		self.inner.update(|current| current.replace_labelled(rows), select);
 	}
 
-	/// Selects the row with `key`, or nothing if it's `None` or not in the list, without running
-	/// the selection callback: for an app that keeps the selection in its own model.
+	/// Selects the row with `key`, or nothing if it's `None` or not in the list, without running the selection callback: for an app that keeps the selection in its own model.
 	pub fn select(&self, key: Option<&K>) {
 		let index = key.and_then(|key| self.inner.state.borrow().rows.position(key));
 		self.inner.set_selected(index, false);
 	}
 
-	/// Moves the selection as a navigation key would, whether or not the list has focus, and runs
-	/// the selection callback. Returns whether the selection moved.
+	/// Moves the selection as a navigation key would, whether or not the list has focus, and runs the selection callback. Returns whether the selection moved.
 	#[expect(clippy::must_use_candidate, reason = "moving the selection is the point; whether it moved is extra")]
 	pub fn step(&self, step: Step) -> bool {
 		self.inner.step(step)

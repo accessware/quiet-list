@@ -18,12 +18,18 @@ accesskit = "0.25.2"
 accesskit_windows = "0.35.3"
 windows-sys = { version = "0.101.0", features = ["Win32_UI_Input_KeyboardAndMouse"] }
 
+# A build can only hold one version of atk-sys and gtk-sys, so the ranges let an app that already uses GTK choose.
+[target.'cfg(target_os = "linux")'.dependencies]
+atk-sys = ">=0.18, <0.20"
+glib-sys = ">=0.18, <0.23"
+gobject-sys = ">=0.18, <0.23"
+gtk-sys = ">=0.18, <0.20"
+
 [lints.clippy]
 all = { level = "warn", priority = -1 }
 cargo = { level = "warn", priority = -1 }
 nursery = { level = "warn", priority = -1 }
 pedantic = { level = "warn", priority = -1 }
 absolute_paths = "warn"
-# accesskit_windows and wxdragon pin different windows crate versions, which a library has no
-# say in.
+# accesskit_windows and wxdragon pin different windows crate versions, which a library has no say in.
 multiple_crate_versions = "allow"
