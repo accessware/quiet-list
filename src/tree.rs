@@ -1,19 +1,13 @@
 //! Which rows of a long list a screen reader is shown, and what changed since it was last told.
 //!
-//! Only rows near the focused one are in the accessibility tree. Each carries its position, and
-//! the list carries its length, so "12 of 50,000" still reads right. While the list has keyboard
-//! focus, the focused row is never sent again, even when its text changed: a screen reader reads its
-//! focused item again whenever that item changes, which would interrupt the user every time the
-//! list changes in the background. The row catches up once focus has moved on, to another row or out of
-//! the list, so it's current when the user comes back.
+//! Only rows near the focused one are in the accessibility tree. Each carries its position, and the list carries its length, so "12 of 50,000" still reads right. While the list has keyboard focus, the focused row is never sent again, even when its text changed: a screen reader reads its focused item again whenever that item changes, which would interrupt the user every time the list changes in the background. The row catches up once focus has moved on, to another row or out of the list, so it's current when the user comes back.
 
 use std::{collections::HashMap, hash::Hash, ops::Range};
 
 /// The list itself. Rows get ids above it.
 pub const ROOT: u64 = 1;
 
-/// How many rows either side of the focused one are in the tree, for a screen reader's own
-/// navigation (NVDA's object navigation, for example).
+/// How many rows either side of the focused one are in the tree, for a screen reader's own navigation (NVDA's object navigation, for example).
 pub const REACH: usize = 25;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -56,8 +50,8 @@ impl<K> Default for ListTree<K> {
 }
 
 impl<K: Clone + Eq + Hash> ListTree<K> {
-	/// Forgets what was sent, so the next update describes every row: for a screen reader that
-	/// has just connected.
+	/// Forgets what was sent, so the next update describes every row: for a screen reader that has just connected.
+	#[cfg(any(windows, test))]
 	pub fn reset(&mut self) {
 		self.ids.clear();
 		self.sent.clear();
@@ -65,12 +59,12 @@ impl<K: Clone + Eq + Hash> ListTree<K> {
 	}
 
 	/// The key of the row with tree id `id`, if it's in the tree.
+	#[cfg(any(windows, test))]
 	pub fn key_of(&self, id: u64) -> Option<&K> {
 		self.ids.iter().find_map(|(key, row)| (*row == id).then_some(key))
 	}
 
-	/// `rows` are the rows to put in the tree, in order, each with its position and label;
-	/// `focus` is the focused row's key, and `has_focus` whether the list has keyboard focus.
+	/// `rows` are the rows to put in the tree, in order, each with its position and label; `focus` is the focused row's key, and `has_focus` whether the list has keyboard focus.
 	pub fn update(&mut self, rows: Vec<(K, usize, String)>, focus: Option<&K>, has_focus: bool) -> Update {
 		let mut ids = HashMap::with_capacity(rows.len());
 		for (key, ..) in &rows {
@@ -88,9 +82,7 @@ impl<K: Clone + Eq + Hash> ListTree<K> {
 			update.children.push(id);
 			let state = (index, label);
 			if let Some(previous) = self.sent.remove(&id) {
-				// The row that had focus keeps what it last said, whether it still has focus or
-				// focus is leaving it for another row: a change to it either way would be read
-				// out. Outside the list nothing reads it, so it's brought up to date.
+				// The row that had focus keeps what it last said, whether it still has focus or focus is leaving it for another row: a change to it either way would be read out. Outside the list nothing reads it, so it's brought up to date.
 				if previous == state || (has_focus && id == self.focus) {
 					sent.insert(id, previous);
 					continue;

@@ -1,6 +1,4 @@
-//! The list as a native virtual list view: the system asks for a row's text only when the row is
-//! drawn or read by a screen reader. Not used on Windows, where every change to the row count
-//! makes the list view re-announce its focused row (see `windows.rs`).
+//! The list as a native virtual list view: the system asks for a row's text only when the row is drawn or read by a screen reader. Not used on Windows, where every change to the row count makes the list view re-announce its focused row (see `windows.rs`).
 
 use std::{
 	cell::{Cell, RefCell},
@@ -9,8 +7,7 @@ use std::{
 	rc::Rc,
 };
 
-// The braces keep the handle's name to the one segment `absolute_paths` allows, as in
-// `windows.rs`, where they hold more than one name. rustfmt would take them off this one.
+// The braces keep the handle's name to the one segment `absolute_paths` allows, as in `windows.rs`, where they hold more than one name. rustfmt would take them off this one.
 #[rustfmt::skip]
 use wxdragon::{ffi::{wxd_Window_t}, prelude::*};
 
@@ -18,12 +15,19 @@ use crate::{
 	Select, Step,
 	rows::{self, LazyRows},
 };
+#[cfg(target_os = "linux")]
+use crate::{
+	atk::{self, Accessible},
+	tree::{self, ListTree},
+};
 
-/// Rows a Page Up or Page Down moves through when asked for with [`QuietList::step`]. The list
-/// view handles the keys itself, a screen at a time.
+/// Rows a Page Up or Page Down moves through when asked for with [`QuietList::step`]. The list view handles the keys itself, a screen at a time.
 const PAGE: usize = 20;
 /// The name wx gives a scroll bar it makes.
 const SCROLL_BAR_NAME: &str = "scrollBar";
+/// The name wx gives a window made without one, which the list view's only other child is: the window that draws the rows.
+#[cfg(target_os = "linux")]
+const ROWS_NAME: &str = "panel";
 
 type Labeler<K> = Box<dyn Fn(&[K]) -> HashMap<K, String>>;
 type Callback = RefCell<Option<Rc<dyn Fn()>>>;
@@ -49,6 +53,22 @@ struct Callbacks {
 	context_menu: Callback,
 	space: Callback,
 	key_hook: KeyHook,
+	/// Tells screen readers what's in the list now, where that isn't left to the list view.
+	describe: Callback,
+}
+
+impl Callbacks {
+	fn describe(&self) {
+		// The list describes itself once it's done changing.
+		if !self.changing.get() {
+			run(&self.describe);
+		}
+	}
+}
+
+/// The row the arrow keys move from, or -1. It's usually the selected one.
+fn focused_item(control: ListCtrl) -> i32 {
+	control.get_next_item(-1, ListNextItemFlag::All, ListItemState::Focused)
 }
 
 fn run(callback: &Callback) {
@@ -66,6 +86,8 @@ pub struct QuietList<K> {
 	/// Whether wx accepted the text callback. Without it every row would be blank.
 	ready: bool,
 	start_at_end: Cell<bool>,
+	#[cfg(target_os = "linux")]
+	accessible: Option<Rc<Accessible>>,
 }
 
 impl<K: 'static> WxWidget for QuietList<K> {
@@ -75,15 +97,12 @@ impl<K: 'static> WxWidget for QuietList<K> {
 }
 
 impl<K: Clone + Eq + Hash + 'static> QuietList<K> {
-	/// A list whose rows come with their labels ([`update_labelled`](Self::update_labelled)).
-	/// `name` is what screen readers call it.
+	/// A list whose rows come with their labels ([`update_labelled`](Self::update_labelled)). `name` is what screen readers call it.
 	pub fn new(parent: &impl WxWidget, name: &str) -> Self {
 		Self::build(parent, name, None)
 	}
 
-	/// A list that asks for labels as rows are shown or read. `labeler` gets keys to label and
-	/// returns a label for each; it's asked a page at a time. `name` is what screen readers call
-	/// the list.
+	/// A list that asks for labels as rows are shown or read. `labeler` gets keys to label and returns a label for each; it's asked a page at a time. `name` is what screen readers call the list.
 	pub fn with_labeler(
 		parent: &impl WxWidget,
 		name: &str,
@@ -100,8 +119,7 @@ impl<K: Clone + Eq + Hash + 'static> QuietList<K> {
 			)
 			.build();
 		control.set_accessibility_label(name);
-		// On macOS the list scrolls with scroll bar controls of its own, which Tab would stop on before reaching the
-		// rows. Each is renamed once done, so the search moves on to the next.
+		// On macOS the list scrolls with scroll bar controls of its own, which Tab would stop on before reaching the rows. Each is renamed once done, so the search moves on to the next.
 		while let Some(scroll_bar) = control.find_window_by_name(SCROLL_BAR_NAME) {
 			scroll_bar.disable_focus_from_keyboard();
 			scroll_bar.set_name("quiet-list scroll bar");
@@ -113,8 +131,7 @@ impl<K: Clone + Eq + Hash + 'static> QuietList<K> {
 		});
 		let model = Rc::new(RefCell::new(Model { rows: LazyRows::default(), labeler }));
 		let shown = model.clone();
-		// wx asks for text from inside `set_item_count`, while an update may still hold the
-		// model; a row left blank then is drawn again a moment later.
+		// wx asks for text from inside `set_item_count`, while an update may still hold the model; a row left blank then is drawn again a moment later.
 		let ready = control.set_virtual_text_callback(move |item, _| {
 			shown
 				.try_borrow_mut()
@@ -122,7 +139,17 @@ impl<K: Clone + Eq + Hash + 'static> QuietList<K> {
 				.unwrap_or_default()
 		});
 		let callbacks: Rc<Callbacks> = Rc::default();
-		let list = Self { control, model, callbacks, ready, start_at_end: Cell::new(false) };
+		#[cfg(target_os = "linux")]
+		let accessible = describe(control, name, &model, &callbacks);
+		let list = Self {
+			control,
+			model,
+			callbacks,
+			ready,
+			start_at_end: Cell::new(false),
+			#[cfg(target_os = "linux")]
+			accessible,
+		};
 		list.bind();
 		list
 	}
@@ -136,8 +163,20 @@ impl<K: Clone + Eq + Hash + 'static> QuietList<K> {
 		};
 		let changed = Rc::new(changed);
 		let selected = changed.clone();
-		self.control.on_item_selected(move |_| selected());
-		self.control.on_item_deselected(move |_| changed());
+		let callbacks = self.callbacks.clone();
+		self.control.on_item_selected(move |_| {
+			callbacks.describe();
+			selected();
+		});
+		let callbacks = self.callbacks.clone();
+		let control = self.control;
+		self.control.on_item_deselected(move |event| {
+			// Moving deselects the old row before selecting the new one, and only the new one is worth describing.
+			if event.get_item_index() == focused_item(control) {
+				callbacks.describe();
+			}
+			changed();
+		});
 		let callbacks = self.callbacks.clone();
 		self.control.on_item_right_click(move |_| run(&callbacks.context_menu));
 		let callbacks = self.callbacks.clone();
@@ -176,15 +215,12 @@ impl<K: Clone + Eq + Hash + 'static> QuietList<K> {
 		self.control.popup_menu(menu, None);
 	}
 
-	/// Runs `changed` whenever the selected row changes, or the selection is cleared, except
-	/// through [`select`](Self::select).
+	/// Runs `changed` whenever the selected row changes, or the selection is cleared, except through [`select`](Self::select).
 	pub fn on_selection_changed(&self, changed: impl Fn() + 'static) {
 		*self.callbacks.selection_changed.borrow_mut() = Some(Rc::new(changed));
 	}
 
-	/// Runs `activate` when a row is double-clicked. The list view also reports Enter and Space
-	/// as activating a row on Windows: Enter is left to the app, which usually has it on a menu
-	/// item already, and Space has [`on_space`](Self::on_space), so those are ignored there.
+	/// Runs `activate` when a row is double-clicked. The list view also reports Enter and Space as activating a row on Windows: Enter is left to the app, which usually has it on a menu item already, and Space has [`on_space`](Self::on_space), so those are ignored there.
 	pub fn on_activate(&self, activate: impl Fn() + 'static) {
 		self.control.on_item_activated(move |_| {
 			if !activated_by_keyboard() {
@@ -193,8 +229,7 @@ impl<K: Clone + Eq + Hash + 'static> QuietList<K> {
 		});
 	}
 
-	/// Runs `show` when a row is right-clicked, or the Applications key or Shift+F10 is pressed
-	/// in the list. Show the menu with [`popup_menu`](Self::popup_menu).
+	/// Runs `show` when a row is right-clicked, or the Applications key or Shift+F10 is pressed in the list. Show the menu with [`popup_menu`](Self::popup_menu).
 	pub fn on_context_menu(&self, show: impl Fn() + 'static) {
 		*self.callbacks.context_menu.borrow_mut() = Some(Rc::new(show));
 	}
@@ -204,9 +239,7 @@ impl<K: Clone + Eq + Hash + 'static> QuietList<K> {
 		*self.callbacks.space.borrow_mut() = Some(Rc::new(pressed));
 	}
 
-	/// Shows `hook` every key pressed in the list before the list acts on it. It returns whether
-	/// it handled the key, in which case the list leaves the key alone, and no character is
-	/// typed for it.
+	/// Shows `hook` every key pressed in the list before the list acts on it. It returns whether it handled the key, in which case the list leaves the key alone, and no character is typed for it.
 	pub fn on_key_down(&self, hook: impl Fn(&WindowEventData) -> bool + 'static) {
 		*self.callbacks.key_hook.borrow_mut() = Some(Rc::new(hook));
 	}
@@ -258,11 +291,16 @@ impl<K: Clone + Eq + Hash + 'static> QuietList<K> {
 			}
 		}
 		self.callbacks.changing.set(false);
+		self.callbacks.describe();
 	}
 
 	/// Changes what screen readers call the list, such as when it starts showing something else.
 	pub fn set_name(&self, name: &str) {
 		self.control.set_accessibility_label(name);
+		#[cfg(target_os = "linux")]
+		if let Some(accessible) = &self.accessible {
+			accessible.set_name(name);
+		}
 	}
 
 	/// Whether a list that shows something new starts on its last row instead of its first.
@@ -270,14 +308,12 @@ impl<K: Clone + Eq + Hash + 'static> QuietList<K> {
 		self.start_at_end.set(at_end);
 	}
 
-	/// Replaces the rows, to be labelled by the labeler as they're shown. A key that's already in
-	/// the list is left out. The selection callback runs if the selected row changed.
+	/// Replaces the rows, to be labelled by the labeler as they're shown. A key that's already in the list is left out. The selection callback runs if the selected row changed.
 	pub fn update(&self, keys: Vec<K>, select: Select<K>) {
 		self.replace(|rows| rows.replace(keys), select);
 	}
 
-	/// Replaces the rows with ones that come with their labels. A key that's already in the list
-	/// is left out. The selection callback runs if the selected row changed.
+	/// Replaces the rows with ones that come with their labels. A key that's already in the list is left out. The selection callback runs if the selected row changed.
 	pub fn update_labelled(&self, rows: Vec<(K, String)>, select: Select<K>) {
 		self.replace(|current| current.replace_labelled(rows), select);
 	}
@@ -316,14 +352,15 @@ impl<K: Clone + Eq + Hash + 'static> QuietList<K> {
 			&& (fresh || index_moved || self.selected_index() != Some(target))
 		{
 			self.set_selected(Some(target));
+		} else {
+			self.callbacks.describe();
 		}
 		if key_changed {
 			run(&self.callbacks.selection_changed);
 		}
 	}
 
-	/// Selects the row with `key`, or nothing if it's `None` or not in the list, without running
-	/// the selection callback: for an app that keeps the selection in its own model.
+	/// Selects the row with `key`, or nothing if it's `None` or not in the list, without running the selection callback: for an app that keeps the selection in its own model.
 	pub fn select(&self, key: Option<&K>) {
 		let index = key.and_then(|key| self.model.borrow().rows.position(key));
 		if index != self.selected_index() {
@@ -331,8 +368,7 @@ impl<K: Clone + Eq + Hash + 'static> QuietList<K> {
 		}
 	}
 
-	/// Moves the selection as a navigation key would, whether or not the list has focus, and runs
-	/// the selection callback. Returns whether the selection moved.
+	/// Moves the selection as a navigation key would, whether or not the list has focus, and runs the selection callback. Returns whether the selection moved.
 	pub fn step(&self, step: Step) -> bool {
 		let len = self.len();
 		if len == 0 {
@@ -349,8 +385,61 @@ impl<K: Clone + Eq + Hash + 'static> QuietList<K> {
 	}
 }
 
-/// Whether Enter or Space is down in the key message being handled. `GetKeyState` reports the
-/// keyboard as of that message, so a quick tap that's already released still counts.
+/// Takes over describing the list to screen readers from wxWidgets, or leaves it to wxWidgets if the window that shows the rows can't be found.
+#[cfg(target_os = "linux")]
+fn describe<K: Clone + Eq + Hash + 'static>(
+	control: ListCtrl,
+	name: &str,
+	model: &Rc<RefCell<Model<K>>>,
+	callbacks: &Rc<Callbacks>,
+) -> Option<Rc<Accessible>> {
+	let widget = control.find_window_by_name(ROWS_NAME)?.get_handle();
+	if widget.is_null() {
+		return None;
+	}
+	let focus = callbacks.clone();
+	// SAFETY: the window was just made on this thread, and its handle is its GTK widget.
+	let accessible = unsafe {
+		Accessible::install(widget, name, move |index| row_extents(control, index), move || focus.describe())
+	};
+	let accessible = Rc::new(accessible);
+	let (model, described) = (model.clone(), accessible.clone());
+	let tree = RefCell::new(ListTree::default());
+	*callbacks.describe.borrow_mut() = Some(Rc::new(move || {
+		if !control.is_valid() {
+			return;
+		}
+		let selected = usize::try_from(control.get_first_selected_item()).ok();
+		let current = selected.or_else(|| usize::try_from(focused_item(control)).ok());
+		let (update, start, len) = {
+			let (Ok(mut model), Ok(mut tree)) = (model.try_borrow_mut(), tree.try_borrow_mut()) else {
+				return;
+			};
+			let len = model.rows.len();
+			let reach = tree::reach(current, len);
+			let start = reach.start;
+			let rows =
+				reach.filter_map(|index| Some((model.rows.key(index)?.clone(), index, model.label(index)))).collect();
+			let focus = current.and_then(|index| model.rows.key(index));
+			(tree.update(rows, focus, described.has_focus()), start, len)
+		};
+		described.apply(update, start, len, selected);
+	}));
+	Some(accessible)
+}
+
+/// Where the row at `index` is in the list's window. wxDragon can only say which row is at a point, so the rows' height is how far down the top one reaches.
+#[cfg(target_os = "linux")]
+fn row_extents(control: ListCtrl, index: usize) -> atk::Extents {
+	let size = control.get_client_size();
+	let row_at = |y| control.hit_test(Point::new(1, y)).0;
+	let top = row_at(0);
+	let height = (1..size.height).find(|&y| row_at(y) != top).unwrap_or(size.height);
+	let below_top = i32::try_from(index).unwrap_or(i32::MAX).saturating_sub(top);
+	(0, below_top.saturating_mul(height), size.width, height)
+}
+
+/// Whether Enter or Space is down in the key message being handled. `GetKeyState` reports the keyboard as of that message, so a quick tap that's already released still counts.
 #[cfg(windows)]
 fn activated_by_keyboard() -> bool {
 	use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, VK_RETURN, VK_SPACE};

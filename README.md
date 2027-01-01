@@ -7,7 +7,8 @@ Apps that update a list in the background, such as new mail arriving or a timeli
 | Platform | Control |
 |---|---|
 | Windows | Drawn by this crate and described to screen readers through [AccessKit](https://github.com/AccessKit/accesskit). Only rows near the selection are in the accessibility tree, each with its position, so "12 of 50,000" still reads right. While the list has focus, the focused row is never sent again; a change to it is sent once focus moves on. |
-| macOS, Linux | wxWidgets' native virtual list view. It needs wxWidgets 3.3.4 or later to be accessible on macOS. |
+| Linux | wxWidgets' virtual list view, described to screen readers by this crate through ATK in the same way as on Windows. wxWidgets' own description has Orca read the selected row again whenever it moves. |
+| macOS | wxWidgets' native virtual list view. It needs wxWidgets 3.3.4 or later to be accessible. |
 
 The native list view isn't used on Windows because every change to its row count recreates its accessible children and sends focus to the selected row again, which NVDA reads out each time.
 

@@ -1,26 +1,19 @@
-//! A wxDragon list of any length whose rows can change without the screen reader reading them out
-//! again.
+//! A wxDragon list of any length whose rows can change without the screen reader reading them out again.
 //!
-//! Rows are identified by key, and the selection follows its row through every update, so rows
-//! arriving, leaving or changing in the background neither move the user nor make the screen
-//! reader repeat itself. Labels can come with the rows ([`QuietList::update_labelled`]), or be
-//! asked for a page at a time as rows are shown or read ([`QuietList::with_labeler`]), so a list of
-//! 50,000 rows shows as quickly as one of 50.
+//! Rows are identified by key, and the selection follows its row through every update, so rows arriving, leaving or changing in the background neither move the user nor make the screen reader repeat itself. Labels can come with the rows ([`QuietList::update_labelled`]), or be asked for a page at a time as rows are shown or read ([`QuietList::with_labeler`]), so a list of 50,000 rows shows as quickly as one of 50.
 //!
-//! - Windows: the list is drawn by this crate and described to screen readers through AccessKit,
-//!   with only the rows near the selection in the tree. The native list view can't be used: every
-//!   change to its row count recreates its accessible children and sends focus to the selected row
-//!   again, so NVDA reads that row out each time.
-//! - Elsewhere: a native virtual list view, which asks for a row's text only when it's drawn or
-//!   read.
+//! - Windows: the list is drawn by this crate and described to screen readers through AccessKit, with only the rows near the selection in the tree. The native list view can't be used: every change to its row count recreates its accessible children and sends focus to the selected row again, so NVDA reads that row out each time.
+//! - Linux: wxWidgets' virtual list view, described to screen readers by this crate in the same way, since wxWidgets' own description has Orca read the selected row again whenever it moves.
+//! - macOS: a native virtual list view, which asks for a row's text only when it's drawn or read.
 //!
-//! The list is a single control with no label of its own. Create its label first, with the same
-//! parent, so screen readers on Windows find it, and pass the spoken name to the constructor too.
+//! The list is a single control with no label of its own. Create its label first, with the same parent, so screen readers on Windows find it, and pass the spoken name to the constructor too.
 
+#[cfg(target_os = "linux")]
+mod atk;
 #[cfg_attr(windows, expect(dead_code, reason = "compiled on Windows too, so it can't silently stop building"))]
 mod native;
 mod rows;
-#[cfg(any(windows, test))]
+#[cfg(any(windows, target_os = "linux", test))]
 mod tree;
 #[cfg(windows)]
 mod windows;
@@ -34,12 +27,9 @@ use wxdragon::prelude::*;
 /// Where the selection goes when the rows are replaced.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Select<K> {
-	/// Stay on the selected row wherever it moved, or move to the row that took its place if it's
-	/// gone. A list with nothing selected starts at its start. For background updates, which mustn't
-	/// move the user.
+	/// Stay on the selected row wherever it moved, or move to the row that took its place if it's gone. A list with nothing selected starts at its start. For background updates, which mustn't move the user.
 	Keep,
-	/// The list's first row, or its last if it starts at its end
-	/// ([`QuietList::set_start_at_end`]). For a different list altogether.
+	/// The list's first row, or its last if it starts at its end ([`QuietList::set_start_at_end`]). For a different list altogether.
 	Start,
 	/// The row with this key, or the start if it isn't in the list.
 	Key(K),
@@ -71,8 +61,7 @@ impl Step {
 		})
 	}
 
-	/// The row this step lands on from `current` in a list of `len` rows (at least one), `page`
-	/// rows to a screen.
+	/// The row this step lands on from `current` in a list of `len` rows (at least one), `page` rows to a screen.
 	const fn target(self, current: usize, len: usize, page: usize) -> usize {
 		let last = len.saturating_sub(1);
 		match self {
